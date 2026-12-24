@@ -51,7 +51,7 @@ try:
     plt: Any = importlib.import_module("matplotlib.pyplot")
 except ImportError as exc:
     raise SystemExit(
-        "matplotlib not installed: skipped charts (pip install matplotlib)"
+        "matplotlib not installed: run `uv sync` to install dependencies"
     ) from exc
 
 tiers = sorted({r[1] for r in rows}, key=lambda t: float(str(t).rstrip("gmb")))

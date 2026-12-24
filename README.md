@@ -15,7 +15,7 @@ Job: per-hour requests, bytes, 4xx/5xx errors, plus spike flags (value > mean + 
 | `benchmark.sh` | 1 cold + 3 warm runs per tier |
 | `analyze.py` | Mean/SD, speedup, efficiency, charts |
 
-Requirements: Python 3.8+ on every Hadoop node (the mapper and reducer run there), `pip install matplotlib` on the machine running `analyze.py`.
+Requirements: Python 3.8+ on every Hadoop node (the mapper and reducer run there). For local analysis, run `uv sync` to install `matplotlib` from `pyproject.toml`.
 
 ## 2. Get the dataset from Kaggle
 
@@ -41,12 +41,12 @@ Requirements: Python 3.8+ on every Hadoop node (the mapper and reducer run there
 ## 3. Clean and build tiers
 
 ```bash
-python3 clean_logs.py data/access.log clean.tsv --quarantine bad_lines.log
+uv run python clean_logs.py data/access.log clean.tsv --quarantine bad_lines.log
 # prints read / kept / dropped counts (put these in the report)
 
 ./verify.sh clean.tsv          # local sanity check, prints hourly rows
 
-python3 make_tiers.py clean.tsv tiers/            # 100mb, 500mb, 1500mb + SHA256SUMS
+uv run python make_tiers.py clean.tsv tiers/      # 100mb, 500mb, 1500mb + SHA256SUMS
 cd tiers && sha256sum -c SHA256SUMS && cd ..      # run on every machine after copying
 ```
 
@@ -92,7 +92,8 @@ diff results/out_s1_100mb_1_warm.tsv results/out_s3_100mb_1_warm.tsv && echo ide
 Collect all `timings.csv` rows into one file, then:
 
 ```bash
-python3 analyze.py results/timings.csv --baseline s2_1w --workers s2_1w:1,s2:4,s3:4,s1:4
+uv sync
+uv run python analyze.py results/timings.csv --baseline s2_1w --workers s2_1w:1,s2:4,s3:4,s1:4
 ```
 
 Outputs `results/summary.csv`, `runtime.png`, `speedup.png`, `efficiency.png`.
