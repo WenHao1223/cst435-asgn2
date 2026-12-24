@@ -14,7 +14,7 @@ import argparse
 import re
 import sys
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 LINE_RE = re.compile(
     r'^(\S+) \S+ \S+ \[([^\]]+)\] "([A-Z]+) (\S+)(?: [^"]*)?" (\d{3}) (\d+|-)'
@@ -39,15 +39,20 @@ def to_utc_iso(raw):
 
 
 def main():
+    """Read access log, write cleaned TSV, report drop counts to stderr."""
     ap = argparse.ArgumentParser()
     ap.add_argument("input", nargs="?", default="-")
     ap.add_argument("output", nargs="?", default="-")
     ap.add_argument("--quarantine", help="write rejected lines here")
     args = ap.parse_args()
 
-    fin = sys.stdin if args.input == "-" else open(args.input, "r", errors="replace")
-    fout = sys.stdout if args.output == "-" else open(args.output, "w")
-    fq = open(args.quarantine, "w") if args.quarantine else None
+    fin = (
+        sys.stdin
+        if args.input == "-"
+        else open(args.input, "r", encoding="utf-8", errors="replace")
+    )
+    fout = sys.stdout if args.output == "-" else open(args.output, "w", encoding="utf-8")
+    fq = open(args.quarantine, "w", encoding="utf-8") if args.quarantine else None
 
     stats = Counter()
     for line in fin:
@@ -55,18 +60,21 @@ def main():
         m = LINE_RE.match(line)
         if not m:
             stats["dropped_malformed"] += 1
-            if fq: fq.write(line)
+            if fq:
+                fq.write(line)
             continue
         ip, raw_ts, method, path, status, size = m.groups()
         status = int(status)
         if not 100 <= status <= 599:
             stats["dropped_bad_status"] += 1
-            if fq: fq.write(line)
+            if fq:
+                fq.write(line)
             continue
         ts = to_utc_iso(raw_ts)
         if ts is None:
             stats["dropped_bad_timestamp"] += 1
-            if fq: fq.write(line)
+            if fq:
+                fq.write(line)
             continue
         nbytes = 0 if size == "-" else int(size)
         fout.write(f"{ts}\t{ip}\t{method}\t{path}\t{status}\t{nbytes}\n")
