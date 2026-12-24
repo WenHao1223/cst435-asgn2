@@ -46,10 +46,10 @@ Requirements: Python 3.8+ on every Hadoop node (the mapper and reducer run there
 uv run python src/clean_logs.py data/access.log data/clean.tsv --quarantine data/bad_lines.log
 # prints read / kept / dropped counts (put these in the report)
 
-src/verify.sh data/clean.tsv          # local sanity check, prints hourly rows
+src/verify.sh data/clean.tsv                               # local sanity check, prints hourly rows
 
 uv run python src/make_tiers.py data/clean.tsv tiers/      # 100mb, 500mb, 1500mb + SHA256SUMS
-cd tiers && sha256sum -c SHA256SUMS && cd ..              # run on every machine after copying
+cd tiers && sha256sum -c SHA256SUMS && cd ..               # run on every machine after copying
 ```
 
 If `data/clean.tsv` is smaller than a tier, `src/make_tiers.py` replays it with timestamps shifted by 60 days per pass (deterministic). State this in the report.
