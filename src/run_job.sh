@@ -17,6 +17,9 @@ LOG="$RESULTS/job_${SETUP}_${TIER}_${TRIAL}_${RUNTYPE}.log"
 CSV="$RESULTS/timings.csv"
 [ -f "$CSV" ] || echo "setup,tier,trial,run_type,seconds,exit_code,map_tasks,reduce_tasks,map_input_records" > "$CSV"
 
+# Wait for HDFS to leave safe mode before running the job.
+hdfs dfsadmin -safemode wait >/dev/null
+
 # Clear any previous HDFS output for this run label.
 hdfs dfs -rm -r -f -skipTrash "$HDFS_OUT" >/dev/null 2>&1 || true
 
