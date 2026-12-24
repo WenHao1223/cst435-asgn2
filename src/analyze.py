@@ -5,6 +5,7 @@ Usage:
   python3 analyze.py results/timings.csv --baseline s2_1w --workers s2_1w:1,s2:4,s3:4,s1:4
 Speedup = T_baseline / T_setup (same tier); efficiency = speedup / workers.
 """
+
 import argparse
 import csv
 import importlib
@@ -35,9 +36,17 @@ for (setup, tier), v in sorted(runs.items()):
     base = mean.get((a.baseline, tier))
     sp = base / mean[(setup, tier)] if base else None
     eff = sp / workers[setup] if sp and setup in workers else None
-    rows.append([setup, tier, len(v), round(mean[(setup, tier)], 2),
-                 round(st.stdev(v), 2) if len(v) > 1 else 0,
-                 round(sp, 2) if sp else "", round(eff, 2) if eff else ""])
+    rows.append(
+        [
+            setup,
+            tier,
+            len(v),
+            round(mean[(setup, tier)], 2),
+            round(st.stdev(v), 2) if len(v) > 1 else 0,
+            round(sp, 2) if sp else "",
+            round(eff, 2) if eff else "",
+        ]
+    )
 
 # Write summary CSV and print the same table to stdout.
 hdr = ["setup", "tier", "n", "mean_s", "sd_s", "speedup", "efficiency"]

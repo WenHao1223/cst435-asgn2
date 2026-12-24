@@ -4,11 +4,12 @@
 Input : cleaned TSV (timestamp_utc, ip, method, path, status, bytes)
 Output: <YYYY-MM-DDTHH> TAB 1 TAB bytes TAB is_4xx TAB is_5xx
 """
+
 import sys
 
 
 def main():
-    # Emit one keyed record per valid cleaned log line.
+    """Emit one keyed record per valid cleaned log line."""
     for line in sys.stdin:
         f = line.rstrip("\n").split("\t")
         # Drop rows without the expected six TSV columns.
@@ -17,7 +18,7 @@ def main():
             continue
         # Extract hour key and numeric status/bytes.
         try:
-            hour = f[0][:13]          # 2019-01-21T23
+            hour = f[0][:13]  # 2019-01-21T23
             status = int(f[4])
             nbytes = int(f[5])
         except ValueError:

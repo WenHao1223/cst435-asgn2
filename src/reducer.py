@@ -9,6 +9,7 @@ mean + 2 * population SD over all hours. This needs a global view, so the
 job must run with ONE reducer (mapreduce.job.reduces=1). The number of hour
 keys is tiny, so buffering them in memory is safe.
 """
+
 import statistics
 import sys
 from itertools import groupby
@@ -18,13 +19,13 @@ K = 2.0
 
 
 def parse(line):
-    # Parse one mapper output line into (hour, requests, bytes, 4xx, 5xx).
+    """Parse one mapper output line into (hour, requests, bytes, 4xx, 5xx)."""
     hour, c, b, e4, e5 = line.rstrip("\n").split("\t")
     return hour, int(c), int(b), int(e4), int(e5)
 
 
 def main():
-    # Group sorted mapper rows by hour and sum each hour's counters.
+    """Group sorted mapper rows by hour and sum each hour's counters."""
     rows = []
     lines = (ln for ln in sys.stdin if ln.strip())
     for hour, grp in groupby((parse(ln) for ln in lines), key=lambda r: r[0]):
@@ -47,7 +48,9 @@ def main():
 
     # Emit hourly totals with deterministic spike flags.
     for hour, req, byt, e4, e5 in rows:
-        print(f"{hour}\t{req}\t{byt}\t{e4}\t{e5}\t{int(req > req_thr)}\t{int(byt > byt_thr)}")
+        print(
+            f"{hour}\t{req}\t{byt}\t{e4}\t{e5}\t{int(req > req_thr)}\t{int(byt > byt_thr)}"
+        )
 
 
 if __name__ == "__main__":

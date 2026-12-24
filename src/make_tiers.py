@@ -7,6 +7,7 @@ Sizes are in MB. Lines are copied in order until the target size is reached.
 If clean.tsv is smaller than a target, the file is replayed with timestamps
 shifted forward by --shift-days per pass (deterministic, no randomness).
 """
+
 import argparse
 import hashlib
 import os
@@ -14,19 +15,19 @@ from datetime import datetime, timedelta
 
 
 def shift(line, days):
-    # Shift the leading UTC timestamp of a cleaned TSV line.
+    """Shift the leading UTC timestamp of a cleaned TSV line."""
     f = line.split("\t", 1)
     t = datetime.strptime(f[0], "%Y-%m-%dT%H:%M:%SZ") + timedelta(days=days)
     return t.strftime("%Y-%m-%dT%H:%M:%SZ") + "\t" + f[1]
 
 
 def build(src, dst, target, shift_days):
-    # Write and hash lines until the output file reaches the target size.
+    """Write and hash lines until the output file reaches the target size."""
     written, passes = 0, 0
     sha = hashlib.sha256()
     with open(dst, "wb") as out:
         while written < target:
-            with open(src, "r") as fin:
+            with open(src, "r", encoding="utf-8") as fin:
                 n_before = written
                 for line in fin:
                     # Replay passes shift timestamps to keep generated data valid.
@@ -47,7 +48,7 @@ def build(src, dst, target, shift_days):
 
 
 def main():
-    # Parse output directory, tier sizes, and timestamp shift.
+    """Parse output directory, tier sizes, and timestamp shift."""
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
     ap.add_argument("outdir")
@@ -64,7 +65,7 @@ def main():
         lines.append(f"{digest}  {name}.tsv")
         print(f"{name}.tsv  {os.path.getsize(dst)} bytes  sha256={digest[:16]}...")
     # Write SHA256SUMS for cross-machine integrity verification.
-    with open(os.path.join(a.outdir, "SHA256SUMS"), "w") as f:
+    with open(os.path.join(a.outdir, "SHA256SUMS"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
 

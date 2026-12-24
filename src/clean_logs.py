@@ -10,6 +10,7 @@ Usage:
 
 Drop counts are written to stderr.
 """
+
 import argparse
 import re
 import sys
@@ -20,9 +21,26 @@ from datetime import datetime, timedelta
 LINE_RE = re.compile(
     r'^(\S+) \S+ \S+ \[([^\]]+)\] "([A-Z]+) (\S+)(?: [^"]*)?" (\d{3}) (\d+|-)'
 )
-MONTHS = {m: i for i, m in enumerate(
-    ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
-     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], start=1)}
+MONTHS = {
+    m: i
+    for i, m in enumerate(
+        [
+            "Jan",
+            "Feb",
+            "Mar",
+            "Apr",
+            "May",
+            "Jun",
+            "Jul",
+            "Aug",
+            "Sep",
+            "Oct",
+            "Nov",
+            "Dec",
+        ],
+        start=1,
+    )
+}
 
 
 def to_utc_iso(raw):
@@ -56,7 +74,9 @@ def main():
         if args.input == "-"
         else open(args.input, "r", encoding="utf-8", errors="replace")
     )
-    fout = sys.stdout if args.output == "-" else open(args.output, "w", encoding="utf-8")
+    fout = (
+        sys.stdout if args.output == "-" else open(args.output, "w", encoding="utf-8")
+    )
     fq = open(args.quarantine, "w", encoding="utf-8") if args.quarantine else None
 
     # Validate each input line and keep only rows matching the TSV contract.
@@ -91,7 +111,13 @@ def main():
         stats["kept"] += 1
 
     # Report read/kept/dropped counters to stderr for the report.
-    for k in ("read", "kept", "dropped_malformed", "dropped_bad_status", "dropped_bad_timestamp"):
+    for k in (
+        "read",
+        "kept",
+        "dropped_malformed",
+        "dropped_bad_status",
+        "dropped_bad_timestamp",
+    ):
         sys.stderr.write(f"{k}: {stats[k]}\n")
 
 
