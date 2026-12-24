@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Run the hourly traffic job on Hadoop Streaming and log wall-clock time.
-# Usage: ./run_job.sh <setup: s1|s2|s3> <tier: 100mb|500mb|1500mb> <trial> [warm|cold]
-# Run from the master container, in the directory holding mapper.py / reducer.py.
+# Usage (from repo root): src/run_job.sh <setup: s1|s2|s3> <tier: 100mb|500mb|1500mb> <trial> [warm|cold]
 set -euo pipefail
 
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SETUP=${1:?setup}; TIER=${2:?tier}; TRIAL=${3:?trial}; RUNTYPE=${4:-warm}
 HDFS_IN=${HDFS_IN:-/user/hadoop/input/$TIER}
 HDFS_OUT=/user/hadoop/output/${SETUP}_${TIER}_${TRIAL}_${RUNTYPE}
-RESULTS=${RESULTS:-results}
+RESULTS=${RESULTS:-$ROOT/results}
 STREAMING_JAR=$(ls "$HADOOP_HOME"/share/hadoop/tools/lib/hadoop-streaming-*.jar | head -n1)
 
 mkdir -p "$RESULTS"
@@ -22,7 +22,7 @@ set +e
 hadoop jar "$STREAMING_JAR" \
   -D mapreduce.job.reduces=1 \
   -D mapreduce.job.name="traffic_${SETUP}_${TIER}_${TRIAL}" \
-  -files mapper.py,reducer.py \
+  -files "$ROOT/src/mapper.py,$ROOT/src/reducer.py" \
   -mapper "python3 mapper.py" \
   -reducer "python3 reducer.py" \
   -input "$HDFS_IN" \
