@@ -118,62 +118,180 @@ Stop: `docker compose down` (data kept). Wipe everything including HDFS: `docker
 
 ### 4.2 Setup 2: one GCP VM (same 5 containers)
 
-1. In the GCP console create ONE Ubuntu 22.04 VM. Disk: 50 GB or more (the 1.5 GB tier, HDFS replicas and the Docker image need space). Check your vCPU quota first (IAM & Admin > Quotas); free-trial accounts are often limited.
-2. SSH in, install Docker and get the project onto the VM:
+Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) on the laptop. Commit and push the repository first, because the VMs clone it. Free-trial accounts have limited vCPU quotas that cannot be raised without upgrading, so check before creating VMs.
 
-   ```bash
-   curl -fsSL https://get.docker.com | sudo sh
-   sudo usermod -aG docker $USER && newgrp docker
-   git clone <your-repo-url> && cd <repo>      # or: gcloud compute scp --recurse ...
-   ```
-
-3. Put `tiers/` on the VM: regenerate it with `make_tiers.py` and check `sha256sum -c SHA256SUMS`, or copy it with `gcloud compute scp`. Always verify the checksums after copying.
-4. Start the cluster with limits that match the VM. Example for an 8 vCPU / 32 GB VM: 2 vCPU and 6 GB per worker.
-
-   ```bash
-   cd hadoop-docker
-   WORKER_CPUS=2 WORKER_MEM=6g NM_MEMORY_MB=4096 docker compose up -d --build
-   docker compose exec master bash
-   src/check_cluster.sh
-   ```
-
-5. Upload the data and benchmark exactly as in 4.1 (setup label `s2`).
-
-Single-worker baseline for speedup (label `s2_1w`): same VM, but start only one worker and use replication 1.
+**Laptop shell, repository root.** Replace the two placeholders:
 
 ```bash
-cd hadoop-docker
-docker compose down -v
-REPLICATION=1 WORKER_CPUS=2 WORKER_MEM=6g NM_MEMORY_MB=4096 docker compose up -d master worker1
-docker compose exec master src/check_cluster.sh 1
+gcloud auth login
+gcloud config set project <your-project-id>
+gcloud services enable compute.googleapis.com
+
+export ZONE=asia-southeast1-b
+gcloud compute project-info describe | grep -B1 -A1 CPUS_ALL_REGIONS
+gcloud compute regions describe ${ZONE%-*} | grep -B1 -A1 "metric: CPUS$"
+
+gcloud compute instances create hd-single --zone $ZONE \
+  --machine-type e2-standard-8 --boot-disk-size 50GB \
+  --image-family ubuntu-2204-lts --image-project ubuntu-os-cloud
+
+# wait about a minute for the VM to boot
+gcloud compute ssh hd-single --zone $ZONE --command \
+  'curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER'
+
+# a private repository needs a token in the URL or a copy with gcloud compute scp
+gcloud compute ssh hd-single --zone $ZONE --command \
+  'git clone <your-repo-url> cst435-asgn2'
+
+gcloud compute scp --zone $ZONE tiers/*.tsv hd-single:cst435-asgn2/tiers/
+
+gcloud compute ssh hd-single --zone $ZONE     # log in to the VM
 ```
 
-Re-upload the tiers (the volumes were wiped), then run `src/benchmark.sh s2_1w` from `/work` inside the master.
-
-View the web pages from your laptop through an SSH tunnel (do not open ports to the internet):
+**VM shell:**
 
 ```bash
-gcloud compute ssh <vm-name> -- -L 9870:localhost:9870 -L 8088:localhost:8088
+cd ~/cst435-asgn2
+sed -i 's/\r$//' src/*.sh hadoop-docker/*.sh tiers/SHA256SUMS   # remove Windows line endings
+chmod +x src/*.sh hadoop-docker/*.sh
+rm -f results/timings.csv       # drop laptop rows that came with the clone
+(cd tiers && sha256sum -c SHA256SUMS)
+
+tmux                            # keeps runs alive if SSH drops; reconnect with: tmux attach
+cd hadoop-docker
+WORKER_CPUS=2 WORKER_MEM=6g NM_MEMORY_MB=4096 docker compose up -d --build
+docker compose exec master bash
+```
+
+**Master shell** (wait 30 to 60 s after `up`):
+
+```bash
+hdfs dfsadmin -safemode wait
+src/check_cluster.sh
+
+for T in 100mb 500mb 1500mb; do
+  hdfs dfs -mkdir -p /user/hadoop/input/$T
+  hdfs dfs -put -f tiers/$T.tsv /user/hadoop/input/$T/ || break
+done
+
+src/benchmark.sh s2
+exit
+```
+
+**VM shell**, single-worker baseline (label `s2_1w`). `down -v` wipes HDFS, so the data is uploaded again:
+
+```bash
+docker compose down -v
+REPLICATION=1 WORKER_CPUS=2 WORKER_MEM=6g NM_MEMORY_MB=4096 docker compose up -d master worker1
+docker compose exec master bash
+```
+
+**Master shell:**
+
+```bash
+hdfs dfsadmin -safemode wait
+src/check_cluster.sh 1
+
+for T in 100mb 500mb 1500mb; do
+  hdfs dfs -mkdir -p /user/hadoop/input/$T
+  hdfs dfs -put -f tiers/$T.tsv /user/hadoop/input/$T/ || break
+done
+
+src/benchmark.sh s2_1w
+exit
+```
+
+**Laptop shell**, to view the web pages (optional, keep it open while browsing):
+
+```bash
+gcloud compute ssh hd-single --zone $ZONE -- -L 9870:localhost:9870 -L 8088:localhost:8088
+```
+
+**Laptop shell**, after all runs: download the results, then delete the VM to save credit and free quota.
+
+```bash
+gcloud compute scp --recurse --zone $ZONE hd-single:cst435-asgn2/results results_s2
+ls results_s2                   # confirm the files arrived before deleting
+gcloud compute instances delete hd-single --zone $ZONE
 ```
 
 ### 4.3 Setup 3: five GCP VMs (1 container per VM)
 
-1. Create 5 identical Ubuntu 22.04 VMs in the SAME zone and the default VPC, so they can reach each other on internal IPs (the default network allows internal traffic). Name them e.g. `hd-master`, `hd-w1` .. `hd-w4`. Pick a machine type so the 5-VM totals are close to Setup 2 (vCPU, RAM) and record both.
-2. On EVERY VM install Docker and get the project (same commands as 4.2 step 2).
-3. Find the master's internal IP in the console (VM instances > Internal IP), e.g. `10.128.0.2`.
-4. Start the containers:
+This uses 10 vCPUs in total (5 x `e2-standard-2`). Delete the Setup 2 VM first. The four workers have the same total vCPU and RAM as the Setup 2 VM (8 vCPU, 32 GB); the master is extra. Record this difference.
 
-   ```bash
-   # on hd-master
-   cd <repo>/hadoop-docker && NM_MEMORY_MB=2048 ./run_vm.sh master 10.128.0.2
-   # on each of hd-w1 .. hd-w4
-   cd <repo>/hadoop-docker && NM_MEMORY_MB=2048 ./run_vm.sh worker 10.128.0.2
-   ```
+**Laptop shell, repository root:**
 
-   The first run builds the image on each VM (several minutes). Use the same `NM_MEMORY_MB` and `REPLICATION` on every node.
-5. On the master VM: `docker exec -it master bash`, then `cd /work && src/check_cluster.sh` (expect 4 and 4).
-6. Put `tiers/` on the master VM, upload to HDFS and benchmark as in 4.1 with label `s3`.
-7. Stop the VMs when you are not using them to save student credits.
+```bash
+export ZONE=asia-southeast1-b
+export VMS="hd-master hd-w1 hd-w2 hd-w3 hd-w4"
+
+gcloud compute instances create $VMS --zone $ZONE \
+  --machine-type e2-standard-2 --boot-disk-size 50GB \
+  --image-family ubuntu-2204-lts --image-project ubuntu-os-cloud
+
+# wait about a minute, then set up every VM
+for V in $VMS; do
+  gcloud compute ssh $V --zone $ZONE --command \
+    'curl -fsSL https://get.docker.com | sudo sh &&
+     git clone <your-repo-url> cst435-asgn2 &&
+     sed -i "s/\r$//" cst435-asgn2/src/*.sh cst435-asgn2/hadoop-docker/*.sh cst435-asgn2/tiers/SHA256SUMS &&
+     chmod +x cst435-asgn2/src/*.sh cst435-asgn2/hadoop-docker/*.sh'
+done
+
+export MASTER_IP=$(gcloud compute instances describe hd-master --zone $ZONE \
+  --format='get(networkInterfaces[0].networkIP)')
+echo $MASTER_IP
+
+# copy the data to the master only
+gcloud compute scp --zone $ZONE tiers/*.tsv hd-master:cst435-asgn2/tiers/
+
+# start the master first, then the workers (each builds the image on first run)
+gcloud compute ssh hd-master --zone $ZONE --command \
+  "cd cst435-asgn2/hadoop-docker && sudo NM_MEMORY_MB=4096 ./run_vm.sh master $MASTER_IP"
+
+for V in hd-w1 hd-w2 hd-w3 hd-w4; do
+  gcloud compute ssh $V --zone $ZONE --command \
+    "cd cst435-asgn2/hadoop-docker && sudo NM_MEMORY_MB=4096 ./run_vm.sh worker $MASTER_IP"
+done
+
+gcloud compute ssh hd-master --zone $ZONE     # log in to the master VM
+```
+
+**Master VM shell:**
+
+```bash
+cd ~/cst435-asgn2
+rm -f results/timings.csv
+(cd tiers && sha256sum -c SHA256SUMS)
+tmux
+sudo docker exec -it master bash
+```
+
+**Master container shell:**
+
+```bash
+cd /work
+hdfs dfsadmin -safemode wait
+src/check_cluster.sh            # expect 4 and 4
+
+for T in 100mb 500mb 1500mb; do
+  hdfs dfs -mkdir -p /user/hadoop/input/$T
+  hdfs dfs -put -f tiers/$T.tsv /user/hadoop/input/$T/ || break
+done
+
+src/benchmark.sh s3
+exit
+```
+
+**Laptop shell:**
+
+```bash
+gcloud compute scp --recurse --zone $ZONE hd-master:cst435-asgn2/results results_s3
+ls results_s3
+gcloud compute instances delete $VMS --zone $ZONE
+```
+
+To pause instead of deleting, use `gcloud compute instances stop $VMS --zone $ZONE`. Disks still cost credit while stopped.
 
 ### 4.4 What to record for the report (every setup)
 
@@ -201,9 +319,9 @@ Run these inside the master container, from `/work` (the repository root):
 
 ```bash
 hdfs dfsadmin -safemode wait
-src/run_job.sh s1 100mb 1 warm        # single smoke test first
+src/run_job.sh s1 100mb 1 warm                     # single smoke test first
 mv results/timings.csv results/timings_smoke.csv   # keep test runs out of the analysis
-src/benchmark.sh s1                   # full matrix for one setup
+src/benchmark.sh s1                                # full matrix for one setup
 ```
 
 Before benchmarking:
@@ -237,22 +355,74 @@ Check correctness: outputs from different setups must match for the same tier:
 diff results/out_s1_100mb_1_warm.tsv results/out_s3_100mb_1_warm.tsv && echo identical
 ```
 
-## 6. Analyse
+### 5.1 Baselines
 
-Results from the GCP VMs live on those VMs. Copy them to one machine, for example:
+Run these after `s1`, with the same laptop settings.
+
+**Single worker (`s1_1w`)**, needed to calculate the laptop speedup. **Host shell, in `hadoop-docker/`** (`down -v` wipes HDFS):
 
 ```bash
-gcloud compute scp --recurse <vm-name>:<repo>/results ./results_s2
+docker compose down -v
+REPLICATION=1 docker compose up -d master worker1
+docker compose exec master bash
 ```
 
-Merge all `timings.csv` files into one (keep a single header line), then from the repository root on your local machine:
+**Master shell:**
+
+```bash
+hdfs dfsadmin -safemode wait
+src/check_cluster.sh 1
+
+for T in 100mb 500mb 1500mb; do
+  hdfs dfs -mkdir -p /user/hadoop/input/$T
+  hdfs dfs -put -f tiers/$T.tsv /user/hadoop/input/$T/ || break
+done
+
+src/benchmark.sh s1_1w
+```
+
+**Without Hadoop (`local`)**, optional. It shows how much overhead Hadoop adds. **Master shell:**
+
+```bash
+set -o pipefail
+for T in 100mb 500mb 1500mb; do
+  for N in 0 1 2 3; do
+    KIND=warm; [ $N -eq 0 ] && KIND=cold
+    OUT=results/out_local_${T}_${N}_${KIND}.tsv
+    START=$(date +%s.%N)
+    python3 src/mapper.py < tiers/$T.tsv | LC_ALL=C sort | python3 src/reducer.py > $OUT
+    RC=$?
+    SECS=$(awk -v s=$START -v e=$(date +%s.%N) 'BEGIN{printf "%.2f", e-s}')
+    echo "local,$T,$N,$KIND,$SECS,$RC,NA,NA,NA" >> results/timings.csv
+    echo "$T trial $N: ${SECS}s (exit $RC)"
+  done
+  cmp results/out_local_${T}_1_warm.tsv results/out_s1_${T}_1_warm.tsv && echo "$T output matches"
+done
+set +o pipefail
+```
+
+This runs in the master container, which has no CPU limit, and `sort` may use several cores. State this when comparing.
+
+## 6. Analyse
+
+Download `results_s2` and `results_s3` as shown in 4.2 and 4.3. Then run this on the laptop from the repository root. Laptop and cloud results are analysed separately, so each speedup compares runs on the same hardware.
 
 ```bash
 uv sync
-uv run python src/analyze.py results/timings.csv --baseline s2_1w --workers s2_1w:1,s2:4,s3:4,s1:4
+awk 'FNR==1 && NR!=1 {next} 1' results/timings.csv results_s2/timings.csv results_s3/timings.csv > results/all_timings.csv
+
+# laptop
+awk -F, 'NR==1 || $1=="s1" || $1=="s1_1w" || $1=="local"' results/all_timings.csv > results/laptop.csv
+uv run python src/analyze.py results/laptop.csv --baseline s1_1w --workers s1_1w:1,s1:4 --out results/summary_laptop.csv
+mkdir -p results/laptop && mv results/*.png results/laptop/
+
+# cloud
+awk -F, 'NR==1 || $1=="s2_1w" || $1=="s2" || $1=="s3"' results/all_timings.csv > results/cloud.csv
+uv run python src/analyze.py results/cloud.csv --baseline s2_1w --workers s2_1w:1,s2:4,s3:4 --out results/summary_cloud.csv
+mkdir -p results/cloud && mv results/*.png results/cloud/
 ```
 
-Outputs `results/summary.csv`, `runtime.png`, `speedup.png`, `efficiency.png`.
+For the laptop only, before the cloud runs are done, use `cp results/timings.csv results/all_timings.csv` instead of the first `awk` command and skip the cloud block.
 
 ## 7. Notes for the report
 

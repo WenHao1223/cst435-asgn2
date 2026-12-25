@@ -234,15 +234,15 @@ data/
 clean.tsv
 tiers/*.tsv
 *.tsv
-!results/out_*.tsv
+!results/**/out_*.tsv
 
 # Credentials
 kaggle.json
 
 # Project: bulky run artifacts (keep timings.csv, summary.csv and the PNG charts)
-results/job_*.log
+results/**/job_*.log
 
 # Project: debugging output and test-run timings
-results/am_syslog.txt
-results/timings_smoke*.csv
-results/timings_test*.csv
+results/**/am_syslog.txt
+results/**/timings_smoke*.csv
+results/**/timings_test*.csv
