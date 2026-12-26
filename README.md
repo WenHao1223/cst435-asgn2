@@ -13,7 +13,7 @@ Run all commands from the repository root. Keep code in `src/`; generated files 
 | `src/make_tiers.py` | Build 100 MB / 500 MB / 1.5 GB tiers with frozen SHA-256 checksums |
 | `src/mapper.py`, `src/reducer.py` | Hadoop Streaming job |
 | `src/verify.sh` | Local test without Hadoop (mapper \| sort \| reducer) |
-| `src/run_job.sh` | Run one job on Hadoop and append timing to `results/timings.csv` |
+| `src/run_job.sh` | Run one job on Hadoop and append timing to `$RESULTS/timings.csv` (default `results/timings.csv`; set `RESULTS=results/<setup>` per setup) |
 | `src/benchmark.sh` | 1 cold + 3 warm runs per tier |
 | `src/check_cluster.sh` | Cluster health check; prints block size and replication for the report |
 | `src/analyze.py` | Mean/SD, speedup, efficiency, charts |
@@ -111,7 +111,7 @@ for T in 100mb 500mb 1500mb; do
 done
 hdfs dfs -ls -R /user/hadoop/input                    # sizes must match: ls -l tiers/*.tsv
 hdfs fsck /user/hadoop/input/1500mb -files -blocks    # shows the block split (12 blocks of 128 MB)
-src/run_job.sh s1 100mb 1 warm                         # smoke test
+RESULTS=results/s1 src/run_job.sh s1 100mb 1 warm       # smoke test
 ```
 
 Stop: `docker compose down` (data kept). Wipe everything including HDFS: `docker compose down -v`.
@@ -154,7 +154,7 @@ gcloud compute ssh hd-single --zone $ZONE     # log in to the VM
 cd ~/cst435-asgn2
 sed -i 's/\r$//' src/*.sh hadoop-docker/*.sh tiers/SHA256SUMS   # remove Windows line endings
 chmod +x src/*.sh hadoop-docker/*.sh
-rm -f results/timings.csv       # drop laptop rows that came with the clone
+rm -f results/s2/timings.csv results/s2_1w/timings.csv   # drop rows that came with the clone
 (cd tiers && sha256sum -c SHA256SUMS)
 
 tmux                            # keeps runs alive if SSH drops; reconnect with: tmux attach
@@ -174,7 +174,7 @@ for T in 100mb 500mb 1500mb; do
   hdfs dfs -put -f tiers/$T.tsv /user/hadoop/input/$T/ || break
 done
 
-src/benchmark.sh s2
+RESULTS=results/s2 src/benchmark.sh s2
 exit
 ```
 
@@ -197,7 +197,7 @@ for T in 100mb 500mb 1500mb; do
   hdfs dfs -put -f tiers/$T.tsv /user/hadoop/input/$T/ || break
 done
 
-src/benchmark.sh s2_1w
+RESULTS=results/s2_1w src/benchmark.sh s2_1w
 exit
 ```
 
@@ -210,8 +210,9 @@ gcloud compute ssh hd-single --zone $ZONE -- -L 9870:localhost:9870 -L 8088:loca
 **Laptop shell**, after all runs: download the results, then delete the VM to save credit and free quota.
 
 ```bash
-gcloud compute scp --recurse --zone $ZONE hd-single:cst435-asgn2/results results_s2
-ls results_s2                   # confirm the files arrived before deleting
+gcloud compute scp --recurse --zone $ZONE \
+  hd-single:cst435-asgn2/results/s2 hd-single:cst435-asgn2/results/s2_1w results/
+ls results/s2 results/s2_1w     # confirm the files arrived before deleting
 gcloud compute instances delete hd-single --zone $ZONE
 ```
 
@@ -261,7 +262,7 @@ gcloud compute ssh hd-master --zone $ZONE     # log in to the master VM
 
 ```bash
 cd ~/cst435-asgn2
-rm -f results/timings.csv
+rm -f results/s3/timings.csv
 (cd tiers && sha256sum -c SHA256SUMS)
 tmux
 sudo docker exec -it master bash
@@ -279,15 +280,15 @@ for T in 100mb 500mb 1500mb; do
   hdfs dfs -put -f tiers/$T.tsv /user/hadoop/input/$T/ || break
 done
 
-src/benchmark.sh s3
+RESULTS=results/s3 src/benchmark.sh s3
 exit
 ```
 
 **Laptop shell:**
 
 ```bash
-gcloud compute scp --recurse --zone $ZONE hd-master:cst435-asgn2/results results_s3
-ls results_s3
+gcloud compute scp --recurse --zone $ZONE hd-master:cst435-asgn2/results/s3 results/
+ls results/s3
 gcloud compute instances delete $VMS --zone $ZONE
 ```
 
@@ -306,7 +307,7 @@ To pause instead of deleting, use `gcloud compute instances stop $VMS --zone $ZO
 | Container killed or exits | not enough RAM given to Docker; lower `NM_MEMORY_MB` |
 | `Name node is in safe mode` | run `hdfs dfsadmin -safemode wait`, then retry |
 | `._COPYING_` file left in HDFS | an upload was interrupted; delete that file and upload again |
-| Job ends in a few seconds with exit 5 | read `results/job_*.log`; check safe mode and whether the output folder already exists |
+| Job ends in a few seconds with exit 5 | read `results/<setup>/job_*.log`; check safe mode and whether the output folder already exists |
 | `Output directory ... already exists` | run `hdfs dfsadmin -safemode wait`, then rerun |
 | Job is unexpectedly slow | stop other containers, check `docker stats`, and give Docker more memory |
 | Errors mentioning `\r` | a script has Windows (CRLF) line endings; convert it to LF |
@@ -319,9 +320,9 @@ Run these inside the master container, from `/work` (the repository root):
 
 ```bash
 hdfs dfsadmin -safemode wait
-src/run_job.sh s1 100mb 1 warm                     # single smoke test first
-mv results/timings.csv results/timings_smoke.csv   # keep test runs out of the analysis
-src/benchmark.sh s1                                # full matrix for one setup
+RESULTS=results/s1 src/run_job.sh s1 100mb 1 warm   # single smoke test first
+mv results/s1/timings.csv results/s1/timings_smoke.csv   # keep test runs out of the analysis
+RESULTS=results/s1 src/benchmark.sh s1              # full matrix for one setup
 ```
 
 Before benchmarking:
@@ -340,19 +341,19 @@ docker compose exec master bash
 # master shell
 hdfs dfsadmin -safemode wait
 src/check_cluster.sh                  # retry until CLUSTER OK
-src/benchmark.sh s1 100mb             # repeat the whole block for 500mb and 1500mb
+RESULTS=results/s1 src/benchmark.sh s1 100mb   # repeat the whole block for 500mb and 1500mb
 ```
 
 The restart may not clear the operating system's file cache; state this in the report. In Setup 3, run `docker restart` on each VM instead of `docker compose restart`.
 
 When finished, each setup should have 12 rows with exit code 0 (1 cold and 3 warm for each of the 3 tiers). If you rerun a tier, remove its old rows first.
 
-Setup labels: `s1` laptop, `s2` one GCP VM (4 workers), `s2_1w` one GCP VM with a single worker (speedup baseline), `s3` five GCP VMs. Every run writes `results/timings.csv`, a job log and the output TSV. Because `/work` is the repository root, these files appear in your local `results/` folder (on a VM, in the VM's clone).
+Setup labels: `s1` laptop, `s1_1w` laptop with a single worker, `s2` one GCP VM (4 workers), `s2_1w` one GCP VM with a single worker (speedup baseline), `s3` five GCP VMs. Each setup has its own `results/<setup>/` folder (`timings.csv`, job logs, output TSVs); pass `RESULTS=results/<setup>` as shown above. Because `/work` is the repository root, these files appear in your local `results/` folder (on a VM, in the VM's clone).
 
 Check correctness: outputs from different setups must match for the same tier:
 
 ```bash
-diff results/out_s1_100mb_1_warm.tsv results/out_s3_100mb_1_warm.tsv && echo identical
+diff results/s1/out_s1_100mb_1_warm.tsv results/s3/out_s3_100mb_1_warm.tsv && echo identical
 ```
 
 ### 5.1 Baselines
@@ -378,25 +379,26 @@ for T in 100mb 500mb 1500mb; do
   hdfs dfs -put -f tiers/$T.tsv /user/hadoop/input/$T/ || break
 done
 
-src/benchmark.sh s1_1w
+RESULTS=results/s1_1w src/benchmark.sh s1_1w
 ```
 
 **Without Hadoop (`local`)**, optional. It shows how much overhead Hadoop adds. **Master shell:**
 
 ```bash
 set -o pipefail
+mkdir -p results/local
 for T in 100mb 500mb 1500mb; do
   for N in 0 1 2 3; do
     KIND=warm; [ $N -eq 0 ] && KIND=cold
-    OUT=results/out_local_${T}_${N}_${KIND}.tsv
+    OUT=results/local/out_local_${T}_${N}_${KIND}.tsv
     START=$(date +%s.%N)
     python3 src/mapper.py < tiers/$T.tsv | LC_ALL=C sort | python3 src/reducer.py > $OUT
     RC=$?
     SECS=$(awk -v s=$START -v e=$(date +%s.%N) 'BEGIN{printf "%.2f", e-s}')
-    echo "local,$T,$N,$KIND,$SECS,$RC,NA,NA,NA" >> results/timings.csv
+    echo "local,$T,$N,$KIND,$SECS,$RC,NA,NA,NA" >> results/local/timings.csv
     echo "$T trial $N: ${SECS}s (exit $RC)"
   done
-  cmp results/out_local_${T}_1_warm.tsv results/out_s1_${T}_1_warm.tsv && echo "$T output matches"
+  cmp results/local/out_local_${T}_1_warm.tsv results/s1/out_s1_${T}_1_warm.tsv && echo "$T output matches"
 done
 set +o pipefail
 ```
@@ -405,11 +407,14 @@ This runs in the master container, which has no CPU limit, and `sort` may use se
 
 ## 6. Analyse
 
-Download `results_s2` and `results_s3` as shown in 4.2 and 4.3. Then run this on the laptop from the repository root. Laptop and cloud results are analysed separately, so each speedup compares runs on the same hardware.
+Download `results/s2`, `results/s2_1w` and `results/s3` as shown in 4.2 and 4.3. Then run this on the laptop from the repository root. Laptop and cloud results are analysed separately, so each speedup compares runs on the same hardware.
 
 ```bash
 uv sync
-awk 'FNR==1 && NR!=1 {next} 1' results/timings.csv results_s2/timings.csv results_s3/timings.csv > results/all_timings.csv
+awk 'FNR==1 && NR!=1 {next} 1' \
+  results/s1/timings.csv results/s1_1w/timings.csv results/local/timings.csv \
+  results/s2/timings.csv results/s2_1w/timings.csv results/s3/timings.csv \
+  > results/all_timings.csv
 
 # laptop
 awk -F, 'NR==1 || $1=="s1" || $1=="s1_1w" || $1=="local"' results/all_timings.csv > results/laptop.csv
@@ -422,7 +427,7 @@ uv run python src/analyze.py results/cloud.csv --baseline s2_1w --workers s2_1w:
 mkdir -p results/cloud && mv results/*.png results/cloud/
 ```
 
-For the laptop only, before the cloud runs are done, use `cp results/timings.csv results/all_timings.csv` instead of the first `awk` command and skip the cloud block.
+For the laptop only, before the cloud runs are done, use only `results/s1/timings.csv`, `results/s1_1w/timings.csv` and (if run) `results/local/timings.csv` in the first `awk` command and skip the cloud block. Omit `results/local/timings.csv` if you skipped the local baseline.
 
 ## 7. Notes for the report
 
