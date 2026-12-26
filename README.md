@@ -63,6 +63,14 @@ If `data/clean.tsv` is smaller than a tier, `src/make_tiers.py` replays it with 
 
 `hadoop-docker/` builds ONE image (Ubuntu, Java 11, Python 3, Hadoop 3.3.6). The container role (`master` or `worker`) is chosen by an environment variable, so the same image runs on the laptop, on one GCP VM, and on five GCP VMs. The repository root is mounted at `/work` inside the master container, so `tiers/`, `src/` and `results/` are all visible there.
 
+| Setup label | Host machine(s) | Containers | Masters | Workers | Description |
+| --- | --- | --- | --- | --- | --- |
+| `s1` | Laptop | 5 | 1 | 4 | Full cluster on laptop: `master` + `worker1`..`worker4` containers |
+| `s1_1w` | Laptop | 2 | 1 | 1 | Laptop single-worker baseline: `master` + `worker1` only |
+| `s2` | One GCP VM | 5 | 1 | 4 | Full cluster inside one GCP VM: `master` + `worker1`..`worker4` containers |
+| `s2_1w` | One GCP VM | 2 | 1 | 1 | Cloud single-worker baseline: `master` + `worker1` only |
+| `s3` | Five GCP VMs | 5 (1 per VM) | 1 | 4 | Distributed cluster: `master` container on `hd-master`, `worker` container on each of `hd-w1`..`hd-w4` |
+
 Do Setup 1 first. If a container fails to start, check `docker compose logs master` or `docker logs worker1` before changing anything.
 
 ### 4.1 Setup 1: laptop (5 containers)
