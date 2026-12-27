@@ -13,6 +13,7 @@ Run all commands from the repository root. Keep code in `src/`; generated files 
 | `src/make_tiers.py` | Build 100 MB / 500 MB / 1.5 GB tiers with frozen SHA-256 checksums |
 | `src/mapper.py`, `src/reducer.py` | Hadoop Streaming job |
 | `src/verify.sh` | Local test without Hadoop (mapper \| sort \| reducer) |
+| `src/plain_python.py` | Single-process reference implementation; local baseline for comparison with `s1_1w` |
 | `src/run_job.sh` | Run one job on Hadoop and append timing to `$RESULTS/timings.csv` (default `results/timings.csv`; set `RESULTS=results/<setup>` per setup) |
 | `src/benchmark.sh` | 1 cold + 3 warm runs per tier |
 | `src/check_cluster.sh` | Cluster health check; prints block size and replication for the report |
@@ -390,28 +391,32 @@ done
 RESULTS=results/s1_1w src/benchmark.sh s1_1w
 ```
 
-**Without Hadoop (`local`)**, optional. It shows how much overhead Hadoop adds. **Master shell:**
+**Plain Python (`plain`)**, optional local baseline. Runs the single-process reference script on the laptop, outside Docker and Hadoop, to show how much overhead Hadoop adds and to compare against `s1_1w`. From the repository root:
 
 ```bash
 set -o pipefail
-mkdir -p results/local
+mkdir -p results/plain
+CSV=results/plain/timings.csv
+[ -f "$CSV" ] || echo "setup,tier,trial,run_type,seconds,exit_code,map_tasks,reduce_tasks,map_input_records" > "$CSV"
 for T in 100mb 500mb 1500mb; do
   for N in 0 1 2 3; do
     KIND=warm; [ $N -eq 0 ] && KIND=cold
-    OUT=results/local/out_local_${T}_${N}_${KIND}.tsv
+    OUT=results/plain/out_plain_${T}_${N}_${KIND}.tsv
     START=$(date +%s.%N)
-    python3 src/mapper.py < tiers/$T.tsv | LC_ALL=C sort | python3 src/reducer.py > $OUT
+    uv run py src/plain_python.py tiers/$T.tsv > $OUT
     RC=$?
     SECS=$(awk -v s=$START -v e=$(date +%s.%N) 'BEGIN{printf "%.2f", e-s}')
-    echo "local,$T,$N,$KIND,$SECS,$RC,NA,NA,NA" >> results/local/timings.csv
+    echo "plain,$T,$N,$KIND,$SECS,$RC,NA,NA,NA" >> "$CSV"
     echo "$T trial $N: ${SECS}s (exit $RC)"
   done
-  cmp results/local/out_local_${T}_1_warm.tsv results/s1/out_s1_${T}_1_warm.tsv && echo "$T output matches"
+  cmp results/plain/out_plain_${T}_1_warm.tsv results/s1/out_s1_${T}_1_warm.tsv && echo "$T output matches"
 done
 set +o pipefail
 ```
 
-This runs in the master container, which has no CPU limit, and `sort` may use several cores. State this when comparing.
+For a quick correctness check on the cleaned file: `python3 src/plain_python.py data/clean.tsv > out.tsv`. The script also prints elapsed time to stderr.
+
+The plain Python run is single-process on the laptop host (not CPU-limited by Docker), while `s1_1w` uses a Hadoop cluster with one worker. State this when comparing them.
 
 ## 6. Analyse
 
@@ -420,13 +425,13 @@ Download `results/s2`, `results/s2_1w` and `results/s3` as shown in 4.2 and 4.3.
 ```bash
 uv sync
 awk 'FNR==1 && NR!=1 {next} 1' \
-  results/s1/timings.csv results/s1_1w/timings.csv results/local/timings.csv \
+  results/s1/timings.csv results/s1_1w/timings.csv results/plain/timings.csv \
   results/s2/timings.csv results/s2_1w/timings.csv results/s3/timings.csv \
   > results/all_timings.csv
 
 # laptop
-awk -F, 'NR==1 || $1=="s1" || $1=="s1_1w" || $1=="local"' results/all_timings.csv > results/laptop.csv
-uv run python src/analyze.py results/laptop.csv --baseline s1_1w --workers s1_1w:1,s1:4 --out results/summary_laptop.csv
+awk -F, 'NR==1 || $1=="s1" || $1=="s1_1w" || $1=="plain"' results/all_timings.csv > results/laptop.csv
+uv run python src/analyze.py results/laptop.csv --baseline s1_1w --workers s1_1w:1,s1:4,plain:1 --out results/summary_laptop.csv
 mkdir -p results/laptop && mv results/*.png results/laptop/
 
 # cloud
@@ -435,11 +440,12 @@ uv run python src/analyze.py results/cloud.csv --baseline s2_1w --workers s2_1w:
 mkdir -p results/cloud && mv results/*.png results/cloud/
 ```
 
-For the laptop only, before the cloud runs are done, use only `results/s1/timings.csv`, `results/s1_1w/timings.csv` and (if run) `results/local/timings.csv` in the first `awk` command and skip the cloud block. Omit `results/local/timings.csv` if you skipped the local baseline.
+For the laptop only, before the cloud runs are done, use only `results/s1/timings.csv`, `results/s1_1w/timings.csv` and (if run) `results/plain/timings.csv` in the first `awk` command and skip the cloud block. Omit `results/plain/timings.csv` if you skipped the plain Python baseline.
 
 ## 7. Notes for the report
 
 - Spike detection needs global mean and SD, so the job uses ONE reducer (`mapreduce.job.reduces=1`). This serial stage limits scaling (Amdahl's law).
 - Small tiers may run slower on 5 VMs because of startup, RPC and network overhead. Report this crossover.
 - Report the cold run separately from the 3 warm runs.
+- Compare the single-process `plain` baseline with `s1_1w` to quantify Hadoop overhead; `plain` runs on the laptop host without Docker CPU limits.
 - State the replication factor used in each setup (default 2; the `s2_1w` baseline uses 1) because it slightly affects write cost and data locality.
