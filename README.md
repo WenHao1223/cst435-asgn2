@@ -357,7 +357,7 @@ The restart may not clear the operating system's file cache; state this in the r
 
 When finished, each setup should have 12 rows with exit code 0 (1 cold and 3 warm for each of the 3 tiers). If you rerun a tier, remove its old rows first.
 
-Setup labels: `s1` laptop, `s1_1w` laptop with a single worker, `s2` one GCP VM (4 workers), `s2_1w` one GCP VM with a single worker (speedup baseline), `s3` five GCP VMs. Each setup has its own `results/<setup>/` folder (`timings.csv`, job logs, output TSVs); pass `RESULTS=results/<setup>` as shown above. Because `/work` is the repository root, these files appear in your local `results/` folder (on a VM, in the VM's clone).
+Setup labels: `s1` laptop, `s1_1w` laptop with a single worker, `s2` one GCP VM (4 workers), `s2_1w` one GCP VM with a single worker (speedup baseline), `s3` five GCP VMs, `s3_1w` five GCP VMs with a single worker (speedup baseline). Each setup has its own `results/<setup>/` folder (`timings.csv`, job logs, output TSVs); pass `RESULTS=results/<setup>` as shown above. Because `/work` is the repository root, these files appear in your local `results/` folder (on a VM, in the VM's clone).
 
 Check correctness: outputs from different setups must match for the same tier:
 
@@ -420,27 +420,32 @@ The plain Python run is single-process on the laptop host (not CPU-limited by Do
 
 ## 6. Analyse
 
-Download `results/s2`, `results/s2_1w` and `results/s3` as shown in 4.2 and 4.3. Then run this on the laptop from the repository root. Laptop and cloud results are analysed separately, so each speedup compares runs on the same hardware.
+All setup outputs live under `results/<setup>/`: `plain`, `s1`, `s1_1w`, `s2`, `s2_1w`, `s3`, `s3_1w`. Each folder has a `timings.csv`. Run this on the laptop from the repository root. Laptop and cloud results are analysed separately; cloud uses `s2_1w` as baseline. `analyze.py` uses only successful warm rows (exit code 0), so cold runs and failed rows do not affect mean/SD. All analysis outputs go under `results/analyse/`.
 
 ```bash
 uv sync
+mkdir -p results/analyse
 awk 'FNR==1 && NR!=1 {next} 1' \
   results/s1/timings.csv results/s1_1w/timings.csv results/plain/timings.csv \
   results/s2/timings.csv results/s2_1w/timings.csv results/s3/timings.csv \
-  > results/all_timings.csv
+  > results/analyse/all_timings.csv
 
 # laptop
-awk -F, 'NR==1 || $1=="s1" || $1=="s1_1w" || $1=="plain"' results/all_timings.csv > results/laptop.csv
-uv run python src/analyze.py results/laptop.csv --baseline s1_1w --workers s1_1w:1,s1:4,plain:1 --out results/summary_laptop.csv
-mkdir -p results/laptop && mv results/*.png results/laptop/
+awk -F, 'NR==1 || $1=="s1" || $1=="s1_1w" || $1=="plain"' results/analyse/all_timings.csv > results/analyse/laptop.csv
+uv run python src/analyze.py results/analyse/laptop.csv --baseline s1_1w --workers s1_1w:1,s1:4,plain:1 --out results/analyse/summary_laptop.csv
+mkdir -p results/analyse/laptop && mv results/*.png results/analyse/laptop/
 
 # cloud
-awk -F, 'NR==1 || $1=="s2_1w" || $1=="s2" || $1=="s3"' results/all_timings.csv > results/cloud.csv
-uv run python src/analyze.py results/cloud.csv --baseline s2_1w --workers s2_1w:1,s2:4,s3:4 --out results/summary_cloud.csv
-mkdir -p results/cloud && mv results/*.png results/cloud/
+awk -F, 'NR==1 || $1=="s2_1w" || $1=="s2" || $1=="s3"' results/analyse/all_timings.csv > results/analyse/cloud.csv
+uv run python src/analyze.py results/analyse/cloud.csv --baseline s2_1w --workers s2_1w:1,s2:4,s3:4 --out results/analyse/summary_cloud.csv
+mkdir -p results/analyse/cloud && mv results/*.png results/analyse/cloud/
 ```
 
-For the laptop only, before the cloud runs are done, use only `results/s1/timings.csv`, `results/s1_1w/timings.csv` and (if run) `results/plain/timings.csv` in the first `awk` command and skip the cloud block. Omit `results/plain/timings.csv` if you skipped the plain Python baseline.
+`analyze.py` always writes `results/runtime.png`, `results/speedup.png` and `results/efficiency.png`; move them after each block before running the next block, otherwise charts are overwritten.
+
+`results/s3_1w/timings.csv` is also present if you want a five-VM single-worker comparison; the laptop/cloud blocks above do not include it.
+
+For the laptop only, omit the cloud block and use only `results/s1/timings.csv`, `results/s1_1w/timings.csv` and (if run) `results/plain/timings.csv` in the first `awk` command. Omit `results/plain/timings.csv` if you skipped the plain Python baseline.
 
 ## 7. Notes for the report
 
