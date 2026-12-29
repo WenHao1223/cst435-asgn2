@@ -18,6 +18,7 @@ Run all commands from the repository root. Keep code in `src/`; generated files 
 | `src/benchmark.sh` | 1 cold + 3 warm runs per tier |
 | `src/check_cluster.sh` | Cluster health check; prints block size and replication for the report |
 | `src/analyze.py` | Mean/SD, speedup, efficiency, charts |
+| `src/plot_speedup.py` | Figure 8.1 of the report: speedup of four workers over one worker in each environment |
 | `hadoop-docker/` | `Dockerfile`, `entrypoint.sh`, `docker-compose.yml` (Setups 1 and 2), `run_vm.sh` (Setup 3) |
 
 Requirements:
@@ -446,6 +447,14 @@ mkdir -p results/analyse/cloud && mv results/*.png results/analyse/cloud/
 `results/s3_1w/timings.csv` is also present if you want a five-VM single-worker comparison; the laptop/cloud blocks above do not include it.
 
 For the laptop only, omit the cloud block and use only `results/s1/timings.csv`, `results/s1_1w/timings.csv` and (if run) `results/plain/timings.csv` in the first `awk` command. Omit `results/plain/timings.csv` if you skipped the plain Python baseline.
+
+To draw Figure 8.1 of the report (speedup of four workers over one worker), run:
+
+```bash
+uv run python src/plot_speedup.py
+```
+
+It reads `results/<setup>/timings.csv` directly and saves `results/analyse/figure_8_1.png`. Each environment uses its own single-worker baseline (`s1_1w`, `s2_1w`, `s3_1w`), so all six Hadoop setups must have results.
 
 ## 7. Notes for the report
 
